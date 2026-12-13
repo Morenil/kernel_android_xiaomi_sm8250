@@ -30,7 +30,7 @@ env:
   BASE_REPO: liyafe1997/kernel_xiaomi_sm8250_mod
   BASE_REF: android15-lineage22-mod
   DEVICE: munch
-  LOCALVERSION_SUFFIX: '-Ikun-KirinNova'
+  LOCALVERSION_SUFFIX: '-perf-g045c5942d886'
 
 jobs:
   build:

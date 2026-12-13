@@ -23,7 +23,7 @@
 | `SukiSU` | SukiSU-Nova `builtin` + SUSFS（inline hook）+ KPM 关闭 | 日常使用（带 root） |
 | `vanilla` | 同源码同配置，**无 KSU、无 SUSFS** | 对照组，排查「卡二屏 / 不开机」 |
 
-- 版本串固定 **`4.19.157-Ikun-KirinNova`**（workflow 的 `LOCALVERSION_SUFFIX`）。它和 ROM 里厂商 `.ko` 的 vermagic 不再一致，个别厂商模块可能因此加载失败。
+- 版本串固定 **`4.19.157-perf-g045c5942d886`**（workflow 的 `LOCALVERSION_SUFFIX`），与原厂一致，不需要依赖 uname 伪装。
 - 内核里的 `KSU_VERSION` 由 workflow 的 `env.KSU_VER` 统一决定；管理器版本必须 ≥ 这个值，否则会显示「版本过低 / 不可用」。
 - 刷机包命名：`Kernel_MIUI_munch_<变体>_<构建日期>_anykernel3_<CRC32>.zip`，Actions 附件名与包内文件同名。
 
@@ -39,5 +39,5 @@
 ## 说明与限制
 
 - 只适用于 **munch / SM8250 / MIUI 14**，其它机型不要刷。
-- 版本串与厂商模块 vermagic 不一致，属于已知取舍（换 root 方案必然如此）。
+- 版本串与原厂一致（`4.19.157-perf-g045c5942d886`），厂商模块的 vermagic 能对上。
 - 本仓库不带发行版附件，产物只在 Actions Artifacts 里，按上面的命名下载即可。
