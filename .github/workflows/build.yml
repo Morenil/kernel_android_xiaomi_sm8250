@@ -31,7 +31,6 @@ env:
   BASE_REF: android15-lineage22-mod
   DEVICE: munch
   LOCALVERSION_SUFFIX: '-Ikun-KirinNova'
-  KSU_VER: '35138'
 
 jobs:
   build:
@@ -157,39 +156,6 @@ jobs:
           ln -sfn ../KernelSU/kernel drivers/kernelsu
           grep -q 'kernelsu' drivers/Makefile || printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> drivers/Makefile
           grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig || sed -i '/endmenu/i\source "drivers/kernelsu/Kconfig"' drivers/Kconfig
-
-      - name: Force KSU version
-        if: matrix.variant != 'vanilla'
-        run: |
-          cd "$KERNEL_SOURCE"
-          python3 - "$KSU_VER" <<'PY'
-          import pathlib, re, sys
-          ver = sys.argv[1]
-          root = pathlib.Path("KernelSU/kernel")
-          assign = re.compile(r'^KSU_VERSION\s*:?=\s*.*$', re.M)
-          flag = re.compile(r'-DKSU_VERSION=(?:\$\(KSU_VERSION\)|\d+)')
-          touched = []
-          for p in root.rglob('*'):
-              if not p.is_file():
-                  continue
-              if p.suffix not in ('.mk', '.c', '.h') and p.name not in ('Makefile', 'Kbuild'):
-                  continue
-              try:
-                  t = p.read_text()
-              except (UnicodeDecodeError, OSError):
-                  continue
-              n = assign.sub(f'KSU_VERSION := {ver}', t) if p.name in ('Makefile', 'Kbuild', 'version.mk') else t
-              n = flag.sub(f'-DKSU_VERSION={ver}', n)
-              if n != t:
-                  p.write_text(n)
-                  touched.append(str(p))
-          if not touched:
-              sys.exit("ERROR: no KSU_VERSION/-DKSU_VERSION in KernelSU/kernel")
-          print("forced KSU_VERSION=%s in:" % ver)
-          print("\n".join("  " + x for x in touched))
-          PY
-          grep -rn -- '-DKSU_VERSION' KernelSU/kernel | head -5
-          grep -rq -- "-DKSU_VERSION=${KSU_VER}" KernelSU/kernel || { echo 'ERROR: version force failed'; exit 1; }
 
       - name: Apply KSU inline hooks
         if: matrix.variant != 'vanilla'
@@ -370,7 +336,10 @@ jobs:
             grep -q '^CONFIG_KPROBES=y' out/.config    || { echo 'ERROR: KPROBES missing'; exit 1; }
             grep -q '^CONFIG_KSU_SUSFS=y' out/.config  || { echo 'ERROR: SUSFS missing'; exit 1; }
             if grep -q '^CONFIG_KPM=y' out/.config; then echo 'ERROR: KPM enabled'; exit 1; fi
-            grep -q "version: ${KSU_VER}" build.log || { echo "ERROR: kernel KSU version is not ${KSU_VER}"; grep -m3 'version:' build.log || true; exit 1; }
+            KVER=$(grep -m1 -oE 'version: [0-9]+' build.log | grep -oE '[0-9]+' | head -1)
+            [ -n "$KVER" ] || { echo 'ERROR: cannot read the driver KSU version from build log'; grep -m3 'version:' build.log || true; exit 1; }
+            echo "KSU_VERSION (from driver) = $KVER"
+            echo "KSU_VER=$KVER" >> $GITHUB_ENV
           fi
 
           if [ "${{ steps.v.outputs.builtin }}" = "1" ]; then
