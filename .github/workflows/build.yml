@@ -248,6 +248,12 @@ jobs:
           esac
 
           scripts/config --file out/.config -d LOCALVERSION_AUTO --set-str LOCALVERSION "$LOCALVERSION_SUFFIX"
+          # lunar-release 新增的 CPU 掩码配置没有默认值，olddefconfig / syncconfig 会卡在交互提示
+          # munch=SM8250：cpu0-3 little、cpu4-6 big、cpu7 prime
+          scripts/config --file out/.config \
+            --set-val LITTLE_CPU_MASK 15 \
+            --set-val BIG_CPU_MASK 112 \
+            --set-val PRIME_CPU_MASK 128
           make $MAKE_ARGS olddefconfig
           echo '--- key configs ---'
           grep -E 'CONFIG_KSU|CONFIG_KPM|CONFIG_MILLET|CONFIG_MIGT|CONFIG_XIAOMI_MIUI|CONFIG_MI_RECLAIM|CONFIG_LOCALVERSION|CONFIG_LTO|CONFIG_MODVERSIONS|CONFIG_KPROBES' out/.config | head -50
