@@ -9,12 +9,14 @@
 
 一条流水线，从源码到刷机包，全部在 GitHub Actions 上完成：
 
-1. 拉取 `liyafe1997/kernel_xiaomi_sm8250_mod@android15-lineage22-mod`（4.19.157 基线）
-2. 打 MIUI 显示相关的 DTS 面板补丁（`miui/patch-dts.sh`）
-3. 剥掉内核树里旧的 KSU / SUSFS 集成（`susfs/strip-1.5.7.js`）
-4. 装入 **SukiSU-Nova** 的 `builtin` 分支（zako 源）
-5. 应用 **SUSFS**（inline hook）和必要的内核侧回调补丁（execve / setresuid / reboot / init.rc）
-6. 编译 `Image`，打包成 **AnyKernel3** 刷机包并上传到 Actions Artifacts
+1. 拉取 `Morenil/kernel_xiaomi_sm8250_mod@lunar-release`（4.19 基线）
+2. 装入 **SukiSU-Nova** 的 `builtin` 分支（zako 源；不可达时用仓库内置 `nova-src`）
+3. 给驱动打补丁（boot-crown / selinux-status / diag）
+4. 编译 `Image`，打包成 **AnyKernel3** 刷机包并上传到 Actions Artifacts
+
+内核树里已经直接提交了这些特性（不再在构建时打补丁）：
+MIUI 面板 DTS 补丁、剥离旧的 SUSFS/KSU 集成、SUSFS 2.4.0 inline hook、
+KSU 内核回调（execve / setresuid / reboot）。KSU 驱动与 SUSFS 版本不变。
 
 ## 产物
 
