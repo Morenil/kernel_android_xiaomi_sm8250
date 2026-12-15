@@ -1,0 +1,54 @@
+name: BPF 5.15 cherry-pick test
+
+on:
+  workflow_dispatch:
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Clone kernel and reference repos
+        run: |
+          set -eux
+          git clone --filter=blob:none --no-checkout https://github.com/Morenil/kernel_xiaomi_sm8250_mod.git /tmp/kernel
+          cd /tmp/kernel
+          git remote add toraidl https://github.com/toraidl/android_kernel_oneplus_sm8250.git
+          git fetch --filter=blob:none toraidl bpf-5.15-backport
+          git config user.email ci@local
+          git config user.name ci
+          git checkout -b test/bpf-5.15-apply origin/backport-5.10-bpf
+          git log -1 --oneline
+
+      - name: Cherry-pick 5.15 BPF series
+        run: |
+          cd /tmp/kernel
+          set +e
+          COMMITS="6be66199fa c1a1f1f53c cf2fe149c3 8124d7bab7 d0c75cd017 7245218463 12a2830933 c9c5f86562 ed67907188 109d2537ea 155e358650 eaa8651975 a359bf3152 5c0381dcaa a4d8e9b2dd 2d5a6c02d0 cb59acea0c 7889ad7967 7bd65dd42b d2c8ac53d6 0afd7e3039 4992223e17 c86bf7e2d1 0dbeb666d2 d678aab683 89f5b4bb60 72b0ea6be0 0fc1961bf4 504892f8f7 38f4a552d6 693515efa4"
+          for c in $COMMITS; do
+            echo "===== cherry-pick $c ====="
+            if git cherry-pick -x "$c" >/tmp/pick.log 2>&1; then
+              echo "OK $c"
+            else
+              echo "FAIL $c"
+              tail -80 /tmp/pick.log
+              echo "--- conflicted files ---"
+              git diff --name-only --diff-filter=U
+              exit 1
+            fi
+          done
+          git log --oneline -5
+
+      - name: Cherry-pick SukiSU/SUSFS kernel commit
+        run: |
+          cd /tmp/kernel
+          set +e
+          if git cherry-pick -x 0cd6812d0ac8 >/tmp/pick2.log 2>&1; then
+            echo "OK 0cd6812d0ac8"
+          else
+            echo "FAIL 0cd6812d0ac8"
+            tail -80 /tmp/pick2.log
+            echo "--- conflicted files ---"
+            git diff --name-only --diff-filter=U
+            exit 1
+          fi
