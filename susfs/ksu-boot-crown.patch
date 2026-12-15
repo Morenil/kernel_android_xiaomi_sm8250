@@ -2,13 +2,11 @@ diff --git a/kernel/core/boot.c b/kernel/core/boot.c
 index 48caa08..6c807d1 100644
 --- a/kernel/core/boot.c
 +++ b/kernel/core/boot.c
-@@ -66,6 +66,71 @@ static inline void ksu_print_build_info(void)
+@@ -66,6 +66,47 @@ static inline void ksu_print_build_info(void)
  static char *spoof_version = NULL;
  static char *spoof_release = NULL;
  
-+/* boot-time crowning + /proc/ksu_probe (build-time addition) */
-+#include <linux/proc_fs.h>
-+#include <linux/seq_file.h>
++/* boot-time crowning (build-time addition) */
 +#include <linux/workqueue.h>
 +
 +extern void track_throne(bool prune_only);
@@ -16,7 +14,6 @@ index 48caa08..6c807d1 100644
 +extern void setup_ksu_cred(void);
 +extern void on_post_fs_data(void);
 +extern uid_t ksu_manager_appid;
-+extern struct static_key_true ksu_su_compat_enabled;
 +extern int security_secctx_to_secid(const char *secdata, u32 seclen, u32 *secid);
 +
 +static void ksu_boot_crown_fn(struct work_struct *w);
@@ -50,35 +47,13 @@ index 48caa08..6c807d1 100644
 +		schedule_delayed_work(&ksu_boot_crown_work, 15 * HZ);
 +}
 +
-+static int ksu_probe_show(struct seq_file *m, void *v)
-+{
-+	seq_printf(m, "manager_appid=%d\n", (int)ksu_manager_appid);
-+	seq_printf(m, "su_compat=%d\n",
-+		   static_key_enabled(&ksu_su_compat_enabled.key) ? 1 : 0);
-+	return 0;
-+}
-+
-+static int ksu_probe_open(struct inode *inode, struct file *file)
-+{
-+	return single_open(file, ksu_probe_show, NULL);
-+}
-+
-+static const struct file_operations ksu_probe_fops = {
-+	.owner = THIS_MODULE,
-+	.open = ksu_probe_open,
-+	.read = seq_read,
-+	.llseek = seq_lseek,
-+	.release = single_release,
-+};
-+
  static int __init kernelsu_init(void)
  {
  	pr_info("welcome to KernelSU version " __stringify(KERNEL_SU_VERSION) ", package name " KSU_PACKAGE_NAME "\n");
-@@ -138,6 +203,8 @@ static int __init kernelsu_init(void)
+@@ -138,6 +203,7 @@ static int __init kernelsu_init(void)
  #endif
  
  	ksu_lsm_hook_init();
-+	proc_create("ksu_probe", 0444, NULL, &ksu_probe_fops);
 +	schedule_delayed_work(&ksu_boot_crown_work, 12 * HZ);
  	return 0;
  }

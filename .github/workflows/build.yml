@@ -186,8 +186,6 @@ jobs:
           git -C KernelSU apply -p1 --whitespace=nowarn --verbose "$GITHUB_WORKSPACE/susfs/ksu-selinux-status.patch"
           grep -q 'ksu_boot_crown_work' KernelSU/kernel/core/boot.c \
             || { echo 'ERROR: boot-crown patch not applied'; exit 1; }
-          grep -q 'ksu_probe_fops' KernelSU/kernel/core/boot.c \
-            || { echo 'ERROR: probe patch not applied'; exit 1; }
 
           git -C KernelSU apply -p1 --whitespace=nowarn --verbose "$GITHUB_WORKSPACE/susfs/ksu-diag.patch"
           grep -q 'KSU_IOCTL_DIAG' KernelSU/kernel/supercall/dispatch.c \
