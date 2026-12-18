@@ -147,6 +147,12 @@ jobs:
         run: |
           cd "$KERNEL_SOURCE"
 
+          # Vendored nova-src has no .git; without a repo of its own, git apply
+          # resolves paths against the outer checkout and skips every hunk.
+          if [ ! -e KernelSU/.git ]; then
+            git -C KernelSU init -q
+          fi
+
           echo '--- KSU ABI contract ---'
           grep -Fq 'DEFINE_STATIC_KEY_TRUE(ksu_su_compat_enabled)' KernelSU/kernel/feature/sucompat.c \
             || { echo 'ERROR: ksu_su_compat_enabled ABI changed'; exit 1; }
