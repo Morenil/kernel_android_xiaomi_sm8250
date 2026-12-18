@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: ${{ fromJSON(github.event.inputs.variant == 'vanilla' && '["vanilla"]' || '["SukiSU"]') }}
+        variant: ${{ fromJSON(github.event.inputs.variant == 'NoKsu' && '["NoKsu"]' || '["SukiSU"]') }}
     steps:
       - name: Maximize build space
         uses: easimon/maximize-build-space@master
@@ -102,7 +102,7 @@ jobs:
           aarch64-linux-gnu-as --version | head -1
 
       - name: Install SukiSU-Nova
-        if: matrix.variant != 'vanilla'
+        if: matrix.variant != 'NoKsu'
         run: |
           cd "$KERNEL_SOURCE"
           NOVA_URL="${{ steps.v.outputs.url }}"
@@ -143,7 +143,7 @@ jobs:
           grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig || sed -i '/endmenu/i\source "drivers/kernelsu/Kconfig"' drivers/Kconfig
 
       - name: Apply KSU driver patches
-        if: matrix.variant != 'vanilla'
+        if: matrix.variant != 'NoKsu'
         run: |
           cd "$KERNEL_SOURCE"
 
@@ -239,7 +239,7 @@ jobs:
               -e KSU_SUSFS_PRIORITY_UID_FILTER"
 
           case "${{ matrix.variant }}" in
-            vanilla)
+            NoKsu)
               scripts/config --file out/.config -d KSU -d KSU_SUSFS -d KPM
               ;;
             *)
@@ -295,8 +295,8 @@ jobs:
           [ "$KREL" = "$EXPECTED" ] || { echo "ERROR: version mismatch: got '$KREL' expected '$EXPECTED'"; exit 1; }
           grep -q '^CONFIG_MILLET=y' out/.config || { echo 'ERROR: MIUI config missing'; exit 1; }
 
-          if [ "${{ matrix.variant }}" = "vanilla" ]; then
-            if grep -q '^CONFIG_KSU=y' out/.config; then echo 'ERROR: KSU leaked into vanilla'; exit 1; fi
+          if [ "${{ matrix.variant }}" = "NoKsu" ]; then
+            if grep -q '^CONFIG_KSU=y' out/.config; then echo 'ERROR: KSU leaked into NoKsu'; exit 1; fi
           else
             grep -q '^CONFIG_KSU=y' out/.config        || { echo 'ERROR: KSU missing'; exit 1; }
             grep -q '^CONFIG_KPROBES=y' out/.config    || { echo 'ERROR: KPROBES missing'; exit 1; }
@@ -334,7 +334,7 @@ jobs:
           BUILD_DATE=$(TZ=Asia/Shanghai date +%Y%m%d)
           case "${{ matrix.variant }}" in
             SukiSU) VARIANT_NAME="SukiSU-Nova-SUSFS" ;;
-            *)      VARIANT_NAME="Vanilla" ;;
+            *)      VARIANT_NAME="NoKsu" ;;
           esac
           BASE="Kernel_MIUI_${DEVICE}_${VARIANT_NAME}_${BUILD_DATE}_anykernel3"
           TMP="$RUNNER_TEMP/${BASE}.zip"
