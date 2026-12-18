@@ -23,7 +23,7 @@ KSU 内核回调（execve / setresuid / reboot）。KSU 驱动与 SUSFS 版本�
 | 变体 | 内容 | 用途 |
 |---|---|---|
 | `SukiSU` | SukiSU-Nova `builtin` + SUSFS（inline hook）+ KPM 关闭 | 日常使用（带 root） |
-| `vanilla` | 同源码同配置，**无 KSU、无 SUSFS** | 对照组，排查「卡二屏 / 不开机」 |
+| `NoKsu` | 同源码同配置，**无 KSU、无 SUSFS** | 对照组，排查「卡二屏 / 不开机」 |
 
 - 版本串固定 **`4.19.157-perf-g045c5942d886`**（workflow 的 `LOCALVERSION_SUFFIX`），与原厂一致，不需要依赖 uname 伪装。
 - 内核里的 `KSU_VERSION` 由 workflow 的 `env.KSU_VER` 统一决定；管理器版本必须 ≥ 这个值，否则会显示「版本过低 / 不可用」。
