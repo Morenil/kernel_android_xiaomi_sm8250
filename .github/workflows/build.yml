@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       variant:
-        description: '是否带 root（SukiSU 带 / vanilla 不带）'
+        description: '是否带 root 权限'
         type: choice
         options:
           - SukiSU
-          - vanilla
+          - NoKsu
         default: SukiSU
   push:
     branches: [main]
