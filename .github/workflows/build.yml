@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       variant:
-        description: '是否带 root 权限'
+        description: ' Root 管理器是'
         type: choice
         options:
           - SukiSU
