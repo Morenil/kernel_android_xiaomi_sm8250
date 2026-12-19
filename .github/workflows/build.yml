@@ -105,21 +105,10 @@ jobs:
         if: matrix.variant != 'NoKsu'
         run: |
           cd "$KERNEL_SOURCE"
-          NOVA_URL="${{ steps.v.outputs.url }}"
-          NOVA_REF="${{ steps.v.outputs.ref }}"
-          echo "Nova source: $NOVA_URL @ $NOVA_REF"
-          # 优先取上游最新驱动；上游不可达（Gitea 504）时用仓库内置的 nova-src 兜底
+          echo "Nova source: vendored nova-src (ABI compatible with the kernel hooks)"
           rm -rf KernelSU
-          if git clone --depth 1 -b "$NOVA_REF" -q "$NOVA_URL" KernelSU 2>/dev/null \
-             && [ -f KernelSU/kernel/core/boot.c ]; then
-            echo "driver: fetched from $NOVA_URL @ $NOVA_REF"
-          else
-            echo "driver: upstream unavailable, using vendored nova-src"
-            rm -rf KernelSU
-            cp -r "$GITHUB_WORKSPACE/nova-src" KernelSU
-          fi
+          cp -r "$GITHUB_WORKSPACE/nova-src" KernelSU
           [ -f KernelSU/kernel/core/boot.c ] || { echo 'ERROR: no usable driver source'; exit 1; }
-          ( cd KernelSU && git log -1 --format='SukiSU-Nova commit: %H %s' )
 
           KINC=KernelSU/kernel/kernel_includes.h
           if [ -f "$KINC" ]; then
@@ -194,6 +183,111 @@ jobs:
 
           make $MAKE_ARGS -j$(nproc) ${DEVICE}_defconfig
 
+          # Apply the source tree's recommended basic optimization configs.
+          # Missing these (MGLRU, simple LMK, schedhorizon, ZRAM/ZSWAP, uclamp,
+          # BBR, ...) causes memory pressure and app jank/crashes on MIUI.
+          scripts/config --file out/.config \
+            -e KALLSYMS \
+            -e KALLSYMS_ALL \
+            -e KPROBES \
+            -e HAVE_KPROBES \
+            -e KPROBE_EVENTS \
+            -e TMPFS_XATTR \
+            -e TMPFS_POSIX_ACL \
+            -e IP_NF_TARGET_TTL \
+            -e IP6_NF_TARGET_HL \
+            -e IP6_NF_MATCH_HL \
+            -e UCLAMP_TASK \
+            -e TCP_CONG_ADVANCED \
+            -e TCP_CONG_BIC \
+            -e TCP_CONG_CUBIC \
+            -e TCP_CONG_WESTWOOD \
+            -e TCP_CONG_HTCP \
+            -e TCP_CONG_HSTCP \
+            -e TCP_CONG_HYBLA \
+            -e TCP_CONG_VEGAS \
+            -e TCP_CONG_NV \
+            -e TCP_CONG_SCALABLE \
+            -e TCP_CONG_LP \
+            -e TCP_CONG_VENO \
+            -e TCP_CONG_YEAH \
+            -e TCP_CONG_ILLINOIS \
+            -e TCP_CONG_DCTCP \
+            -e TCP_CONG_CDG \
+            -e TCP_CONG_BBR \
+            -e DEFAULT_BBR \
+            -e NET_SCHED \
+            -e NET_SCH_HTB \
+            -e NET_SCH_HFSC \
+            -e NET_SCH_PRIO \
+            -e NET_SCH_MULTIQ \
+            -e NET_SCH_RED \
+            -e NET_SCH_SFB \
+            -e NET_SCH_SFQ \
+            -e NET_SCH_TEQL \
+            -e NET_SCH_TBF \
+            -e NET_SCH_CBS \
+            -e NET_SCH_ETF \
+            -e NET_SCH_TAPRIO \
+            -e NET_SCH_GRED \
+            -e NET_SCH_NETEM \
+            -e NET_SCH_DRR \
+            -e NET_SCH_MQPRIO \
+            -e NET_SCH_SKBPRIO \
+            -e NET_SCH_CHOKE \
+            -e NET_SCH_QFQ \
+            -e NET_SCH_CODEL \
+            -e NET_SCH_FQ_CODEL \
+            -e NET_SCH_CAKE \
+            -e NET_SCH_FQ \
+            -e NET_SCH_HHF \
+            -e NET_SCH_PIE \
+            -e NET_SCH_FQ_PIE \
+            -e NET_SCH_INGRESS \
+            -e NET_SCH_PLUG \
+            -e NET_SCH_ETS \
+            -e NET_SCH_FIFO \
+            -e NET_SCH_DEFAULT \
+            -e DEFAULT_FQ \
+            -e MQ_IOSCHED_DEADLINE \
+            -e MQ_IOSCHED_KYBER \
+            -e IOSCHED_BFQ \
+            -e BFQ_GROUP_IOSCHED \
+            -e ENERGY_MODEL \
+            -e CPU_IDLE \
+            -e CPU_IDLE_GOV_MENU \
+            -e CPU_IDLE_GOV_TEO \
+            -e ARM_PSCI_CPUIDLE \
+            -e CPU_FREQ \
+            -e CPU_FREQ_STAT \
+            -e CPU_FREQ_TIMES \
+            -e CPU_FREQ_GOV_POWERSAVE \
+            -e CPU_FREQ_GOV_CONSERVATIVE \
+            -e CPU_FREQ_GOV_USERSPACE \
+            -e CPU_FREQ_GOV_ONDEMAND \
+            -e ZRAM \
+            -e ZSMALLOC \
+            -e ZRAM_WRITEBACK \
+            -e CRYPTO_LZ4 \
+            -e CRYPTO_LZ4HC \
+            -e CRYPTO_LZ4K \
+            -e CRYPTO_LZ4KD \
+            -e CRYPTO_ZSTD \
+            -e CRYPTO_842 \
+            -e CRYPTO_LZO \
+            -e CRYPTO_DEFLATE \
+            -e ZRAM_DEF_COMP_LZ4KD \
+            -e SWAP \
+            -e ZSWAP \
+            -e ANDROID_SIMPLE_LMK \
+            -e CPU_FREQ_GOV_SCHEDHORIZON \
+            -e CPU_FREQ_DEFAULT_GOV_SCHEDHORIZON \
+            --set-val LITTLE_CPU_MASK 15 \
+            --set-val BIG_CPU_MASK 112 \
+            --set-val PRIME_CPU_MASK 128 \
+            -e LRU_GEN \
+            -e LRU_GEN_ENABLED
+
           scripts/config --file out/.config \
             --set-str STATIC_USERMODEHELPER_PATH /system/bin/micd \
             -e PERF_CRITICAL_RT_TASK \
@@ -254,12 +348,6 @@ jobs:
           esac
 
           scripts/config --file out/.config -d LOCALVERSION_AUTO --set-str LOCALVERSION "$LOCALVERSION_SUFFIX"
-          # lunar-release 新增的 CPU 掩码配置没有默认值，olddefconfig / syncconfig 会卡在交互提示
-          # munch=SM8250：cpu0-3 little、cpu4-6 big、cpu7 prime
-          scripts/config --file out/.config \
-            --set-val LITTLE_CPU_MASK 15 \
-            --set-val BIG_CPU_MASK 112 \
-            --set-val PRIME_CPU_MASK 128
           make $MAKE_ARGS olddefconfig
           echo '--- key configs ---'
           grep -E 'CONFIG_KSU|CONFIG_KPM|CONFIG_MILLET|CONFIG_MIGT|CONFIG_XIAOMI_MIUI|CONFIG_MI_RECLAIM|CONFIG_LOCALVERSION|CONFIG_LTO|CONFIG_MODVERSIONS|CONFIG_KPROBES' out/.config | head -50
