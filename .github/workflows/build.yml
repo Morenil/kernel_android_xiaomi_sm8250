@@ -167,8 +167,11 @@ jobs:
 
       - name: Apply maps dev formatting fix
         run: |
-          cd "$KERNEL_SOURCE"
-          git apply -p1 --whitespace=nowarn --verbose "$GITHUB_WORKSPACE/susfs/susfs-maps-dev-fix.patch"
+          cd "$GITHUB_WORKSPACE"
+          rel="${KERNEL_SOURCE#$GITHUB_WORKSPACE/}"
+          git apply --directory="$rel" -p1 --whitespace=nowarn --verbose susfs/susfs-maps-dev-fix.patch
+          grep -Fq 'scnprintf(out + len, 80 - len' "$KERNEL_SOURCE/fs/proc/task_mmu.c" \
+            || { echo 'ERROR: maps dev formatting fix was not applied'; exit 1; }
 
       - name: Configure
         run: |
