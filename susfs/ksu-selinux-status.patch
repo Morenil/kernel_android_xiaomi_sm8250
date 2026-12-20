@@ -1,5 +1,5 @@
 diff --git a/kernel/feature/selinux_hide.c b/kernel/feature/selinux_hide.c
-index 2ba02ef..f5c7730 100644
+index 2ba02ef..ec99bad 100644
 --- a/kernel/feature/selinux_hide.c
 +++ b/kernel/feature/selinux_hide.c
 @@ -391,13 +391,7 @@ static int ksu_prepare_fake_status_page()
@@ -17,40 +17,39 @@ index 2ba02ef..f5c7730 100644
  
  	ksu_fake_status_page = new_page;
      
-@@ -445,21 +439,34 @@ void initialize_fake_status(void)
+@@ -445,6 +439,31 @@ void initialize_fake_status(void)
  #endif // CONFIG_KSU_SUSFS
  
  static int (*sel_open_handle_status_fn)(struct inode *inode, struct file *filp) __read_mostly = nullptr;
--static __nocfi int ksu_sel_open_handle_status(struct inode *inode, struct file *filp)
-+/* A stock boot reports a single policy load.  KSU applies its rules on top
-+ * and bumps sequence/policyload, which is exactly the pair a policy scanner
-+ * compares against (春秋: "status.sequence/policyload").  Present a
-+ * stock-looking page to every caller, root included. */
++/* /sys/fs/selinux/status is allocated on first open.  On legacy kernels the
++ * initial policy load happens before that, so a stock page starts at
++ * sequence=0, policyload=0; kernels >= 6.10 use the modern 4/1 baseline.
++ * KSU reloads policy on top and bumps the real counters, which is exactly
++ * the pair DirtySepolicy/Maple compares against.  Present a stock-looking
++ * page to app-UID callers (the existing seccomp/UID guard below). */
 +static void ksu_refresh_fake_status(void)
- {
--	if (unlikely(!ksu_selinux_hide_enabled))
--		goto orig_page;
++{
 +	struct selinux_kernel_status *fake_status;
- 
--	if (!ksu_is_seccomp_enabled())
--		goto orig_page;
++
 +	if (unlikely(!ksu_fake_status_page))
 +		return;
- 
--	if (current_uid().val < 10000)
++
 +	fake_status = page_address(ksu_fake_status_page);
-+	fake_status->sequence = 1;
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0)
++	fake_status->sequence = 4;
 +	fake_status->policyload = 1;
++#else
++	fake_status->sequence = 0;
++	fake_status->policyload = 0;
++#endif
 +	fake_status->deny_unknown = 1;
 +	fake_status->enforcing = 1;
 +}
 +
-+static __nocfi int ksu_sel_open_handle_status(struct inode *inode, struct file *filp)
-+{
-+	if (unlikely(!ksu_selinux_hide_enabled))
- 		goto orig_page;
- 
- 	assume(!!ksu_fake_status_page);
+ static __nocfi int ksu_sel_open_handle_status(struct inode *inode, struct file *filp)
+ {
+ 	if (unlikely(!ksu_selinux_hide_enabled))
+@@ -460,6 +479,7 @@ static __nocfi int ksu_sel_open_handle_status(struct inode *inode, struct file *
  	if (unlikely(!ksu_fake_status_page))
  		goto orig_page;
  
@@ -58,3 +57,57 @@ index 2ba02ef..f5c7730 100644
  	filp->private_data = ksu_fake_status_page;
  
  	pr_info("selinux_hide: sel_open_handle_status: served fake_page\n");
+@@ -523,6 +543,38 @@ static int ksu_selinux_hide_init_thread(void *data)
+ 	const char *init_adb_args[] = { "init", "adb_data_file", NULL };
+ 	ksu_add_shit_to_list(KSU_SEPOLICY_CMD_NORMAL_PERM, init_adb_args);
+ 
++	/*
++	 * Hide the extra domains and rules that other root/hiding modules inject
++	 * into the live policy.  KSU's own types are hidden above; these are the
++	 * remaining signatures a policy scanner can query from an app UID.
++	 */
++	const char *magisk_type_args[] = { "magisk", NULL };
++	ksu_add_shit_to_list(KSU_SEPOLICY_CMD_TYPE, magisk_type_args);
++
++	const char *magisk_file_args[] = { "magisk_file", NULL };
++	ksu_add_shit_to_list(KSU_SEPOLICY_CMD_TYPE, magisk_file_args);
++
++	const char *lsposed_file_args[] = { "lsposed_file", NULL };
++	ksu_add_shit_to_list(KSU_SEPOLICY_CMD_TYPE, lsposed_file_args);
++
++	const char *xposed_data_args[] = { "xposed_data", NULL };
++	ksu_add_shit_to_list(KSU_SEPOLICY_CMD_TYPE, xposed_data_args);
++
++	const char *xposed_file_args[] = { "xposed_file", NULL };
++	ksu_add_shit_to_list(KSU_SEPOLICY_CMD_TYPE, xposed_file_args);
++
++	const char *droidspaces_args[] = { "droidspacesd", NULL };
++	ksu_add_shit_to_list(KSU_SEPOLICY_CMD_TYPE, droidspaces_args);
++
++	const char *droidspaces_exec_args[] = { "droidspacesd_exec", NULL };
++	ksu_add_shit_to_list(KSU_SEPOLICY_CMD_TYPE, droidspaces_exec_args);
++
++	const char *system_server_self_args[] = { "system_server", "system_server", NULL };
++	ksu_add_shit_to_list(KSU_SEPOLICY_CMD_NORMAL_PERM, system_server_self_args);
++
++	const char *system_server_apk_args[] = { "system_server", "apk_data_file", NULL };
++	ksu_add_shit_to_list(KSU_SEPOLICY_CMD_NORMAL_PERM, system_server_apk_args);
++
+ 	// we move this to a module instead
+ 	// const char *adbroot_args[] = { "adbroot", NULL };
+ 	// ksu_add_shit_to_list(KSU_SEPOLICY_CMD_TYPE, adbroot_args);
+@@ -557,6 +609,14 @@ page_ok:
+ 		pr_warn("selinux_hide: fake status not ready, SUSFS status spoof disabled\n");
+ 	}
+ 	ksu_susfs_selinux_hide_init();
++
++	/*
++	 * SUSFS never patched sel_open_handle_status(), so apps still read the
++	 * real status page on this path.  Install the KSU status-open hook as
++	 * well; otherwise sequence/policyload stay at the post-load counters and
++	 * Maple/DuckDetector reports 状态页计数异常 + 策略视图不一致.
++	 */
++	ksu_init_hook_sel_handle_status_ops_open();
+ #else
+ 	init_arm64_selinux_hide();
+ #endif

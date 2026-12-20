@@ -1,0 +1,40 @@
+diff --git a/fs/proc/task_mmu.c b/fs/proc/task_mmu.c
+index 6c4af6e..c3b17ee 100644
+--- a/fs/proc/task_mmu.c
++++ b/fs/proc/task_mmu.c
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: GPL-2.0
+ #include <linux/mm.h>
++#include <linux/kernel.h>
+ #include <linux/vmacache.h>
+ #include <linux/hugetlb.h>
+ #include <linux/huge_mm.h>
+@@ -403,7 +404,7 @@ static int show_vma_header_prefix(struct seq_file *m, unsigned long start,
+ 	char *out;
+ 
+ 	/* Set the overflow status to get more memory if there's no space */
+-	if (seq_get_buf(m, &out) < 65) {
++	if (seq_get_buf(m, &out) < 80) {
+ 		seq_commit(m, -1);
+ 		return -ENOMEM;
+ 	}
+@@ -428,11 +429,14 @@ static int show_vma_header_prefix(struct seq_file *m, unsigned long start,
+ 
+ 	out[len++] = ' ';
+ 
+-	len += print_vma_hex2(out + len, MAJOR(dev));
+-
+-	out[len++] = ':';
+-
+-	len += print_vma_hex2(out + len, MINOR(dev));
++	/*
++	 * print_vma_hex2() only emits the low 16 bits of the device number,
++	 * so a major such as 259 shows up as 03 and /proc/maps no longer
++	 * agrees with stat() or the mount table.  Keep the same hex format
++	 * but print the full decoded major and minor.
++	 */
++	len += scnprintf(out + len, 80 - len, "%02x:%02x",
++			 MAJOR(dev), MINOR(dev));
+ 
+ 	out[len++] = ' ';
+ 
