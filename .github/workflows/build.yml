@@ -15,7 +15,7 @@ on:
     paths:
       - 'ak3/**'
       - 'miui/**'
-      - 'susfs/**'
+      - 'KSU/**'
 
 permissions:
   contents: write
@@ -105,9 +105,9 @@ jobs:
         if: matrix.variant != 'NoKsu'
         run: |
           cd "$KERNEL_SOURCE"
-          echo "Nova source: vendored nova-src (ABI compatible with the kernel hooks)"
+          echo "Nova source: vendored KSU (ABI compatible with the kernel hooks)"
           rm -rf KernelSU
-          cp -r "$GITHUB_WORKSPACE/nova-src" KernelSU
+          cp -r "$GITHUB_WORKSPACE/KSU" KernelSU
           [ -f KernelSU/kernel/core/boot.c ] || { echo 'ERROR: no usable driver source'; exit 1; }
 
           KINC=KernelSU/kernel/kernel_includes.h
@@ -136,7 +136,7 @@ jobs:
         run: |
           cd "$KERNEL_SOURCE"
 
-          # Vendored nova-src has no .git; without a repo of its own, git apply
+          # Vendored KSU has no .git; without a repo of its own, git apply
           # resolves paths against the outer checkout and skips every hunk.
           if [ ! -e KernelSU/.git ]; then
             git -C KernelSU init -q
@@ -154,12 +154,12 @@ jobs:
           grep -Fq 'int ksu_handle_setresuid(uid_t ruid, uid_t euid, uid_t suid)' KernelSU/kernel/hook/setuid_hook.c \
             || { echo 'ERROR: ksu_handle_setresuid ABI changed'; exit 1; }
 
-          git -C KernelSU apply -p1 --whitespace=nowarn --verbose "$GITHUB_WORKSPACE/susfs/ksu-boot-crown.patch"
-          git -C KernelSU apply -p1 --whitespace=nowarn --verbose "$GITHUB_WORKSPACE/susfs/ksu-selinux-status.patch"
+          git -C KernelSU apply -p1 --whitespace=nowarn --verbose "$GITHUB_WORKSPACE/KSU/susfs/ksu-boot-crown.patch"
+          git -C KernelSU apply -p1 --whitespace=nowarn --verbose "$GITHUB_WORKSPACE/KSU/susfs/ksu-selinux-status.patch"
           grep -q 'ksu_boot_crown_work' KernelSU/kernel/core/boot.c \
             || { echo 'ERROR: boot-crown patch not applied'; exit 1; }
 
-          git -C KernelSU apply -p1 --whitespace=nowarn --verbose "$GITHUB_WORKSPACE/susfs/ksu-diag.patch"
+          git -C KernelSU apply -p1 --whitespace=nowarn --verbose "$GITHUB_WORKSPACE/KSU/susfs/ksu-diag.patch"
           grep -q 'KSU_IOCTL_DIAG' KernelSU/kernel/supercall/dispatch.c \
             || { echo 'ERROR: diag patch not applied'; exit 1; }
           grep -q 'ksu_diag.sepolicy_stage' KernelSU/kernel/selinux/rules.c \
@@ -169,7 +169,7 @@ jobs:
         run: |
           cd "$GITHUB_WORKSPACE"
           rel="${KERNEL_SOURCE#$GITHUB_WORKSPACE/}"
-          git apply --directory="$rel" -p1 --whitespace=nowarn --verbose susfs/susfs-maps-dev-fix.patch
+          git apply --directory="$rel" -p1 --whitespace=nowarn --verbose KSU/susfs/susfs-maps-dev-fix.patch
           grep -Fq 'scnprintf(out + len, 80 - len' "$KERNEL_SOURCE/fs/proc/task_mmu.c" \
             || { echo 'ERROR: maps dev formatting fix was not applied'; exit 1; }
 

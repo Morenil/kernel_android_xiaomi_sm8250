@@ -4,7 +4,7 @@
 set -euo pipefail
 
 K="${1:?usage: apply.sh <kernel-tree>}"
-PATCH_FILE="$GITHUB_WORKSPACE/susfs/susfs_patch_to_4.19.patch"
+PATCH_FILE="$GITHUB_WORKSPACE/KSU/susfs/susfs_patch_to_4.19.patch"
 
 cd "$K"
 if [ ! -f "$PATCH_FILE" ]; then

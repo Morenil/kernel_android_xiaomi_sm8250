@@ -10,7 +10,7 @@
 一条流水线，从源码到刷机包，全部在 GitHub Actions 上完成：
 
 1. 拉取 `Morenil/kernel_xiaomi_sm8250_mod@lunar-release`（4.19 基线）
-2. 装入 **SukiSU-Nova** 的 `builtin` 分支（zako 源；不可达时用仓库内置 `nova-src`）
+2. 装入 **SukiSU-Nova** 的 `builtin` 分支（zako 源；不可达时用仓库内置 `KSU`）
 3. 给驱动打补丁（boot-crown / selinux-status / diag）
 4. 编译 `Image`，打包成 **AnyKernel3** 刷机包并上传到 Actions Artifacts
 
