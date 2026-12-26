@@ -10,7 +10,7 @@
 一条流水线，从源码到刷机包，全部在 GitHub Actions 上完成：
 
 1. 拉取 `Morenil/kernel_xiaomi_sm8250_mod@lunar-release`（4.19 基线）
-2. 装入 **SukiSU-Nova** 的 `builtin` 分支（zako 源；不可达时用仓库内置 `KSU`）
+2. 使用仓库内置的 **SukiSU-Nova** `builtin` 驱动快照（上游：`git.nya.shirkneko.top:20003/shirkneko/SukiSU`）
 3. 给驱动打补丁（boot-crown / selinux-status / diag）
 4. 编译 `Image`，打包成 **AnyKernel3** 刷机包并上传到 Actions Artifacts
 
@@ -26,7 +26,11 @@ KSU 内核回调（execve / setresuid / reboot）。KSU 驱动与 SUSFS 版本�
 | `NoKsu` | 同源码同配置，**无 KSU、无 SUSFS** | 对照组，排查「卡二屏 / 不开机」 |
 
 - 版本串固定 **`4.19.157-perf-g045c5942d886`**（workflow 的 `LOCALVERSION_SUFFIX`），与原厂一致，不需要依赖 uname 伪装。
-- 内核里的 `KSU_VERSION` 由 workflow 的 `env.KSU_VER` 统一决定；管理器版本必须 ≥ 这个值，否则会显示「版本过低 / 不可用」。
+- 内核里的 `KSU_VERSION` 不是 workflow 里写死的固定数字：它由 `KSU/kernel/kbuild-config/vendor-version.mk` 中的驱动快照元数据计算
+  （`30000 + 上游 main 提交数 + 996`），只在同步更新 `KSU/` 驱动时一起更新；当前为 `35204`，
+  `KSU_VERSION_FULL` 对应最新版本 `v3.0.1-c776d8ab@builtin`。管理器版本必须 ≥ 这个值，否则会显示「版本过低 / 不可用」。
+- 更新 KSU 驱动时：用上游 `builtin` 快照替换 `KSU/kernel` 与 `KSU/uapi`（保留 `KSU/susfs`），并同步修改
+  `KSU/kernel/kbuild-config/vendor-version.mk` 中的版本标签、提交、分支和 main 提交数；构建过程不再联网获取版本号。
 - 刷机包命名：`Kernel_MIUI_munch_<变体>_<构建日期>_anykernel3_<CRC32>.zip`，Actions 附件名与包内文件同名。
 
 ## 怎么用

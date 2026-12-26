@@ -67,7 +67,7 @@ jobs:
         run: |
           case "${{ matrix.variant }}" in
             SukiSU)
-              echo "url=https://git.zako.shirkneko.top:20004/shirkneko/SukiSU" >> "$GITHUB_OUTPUT"
+              echo "url=https://git.nya.shirkneko.top:20003/shirkneko/SukiSU" >> "$GITHUB_OUTPUT"
               echo "ref=builtin" >> "$GITHUB_OUTPUT"
               echo "builtin=1" >> "$GITHUB_OUTPUT"
               ;;
