@@ -31,6 +31,9 @@ KSU 内核回调（execve / setresuid / reboot）。KSU 驱动与 SUSFS 版本�
   `KSU_VERSION_FULL` 对应最新版本 `v3.0.1-c776d8ab@builtin`。管理器版本必须 ≥ 这个值，否则会显示「版本过低 / 不可用」。
 - 更新 KSU 驱动时：用上游 `builtin` 快照替换 `KSU/kernel` 与 `KSU/uapi`（保留 `KSU/susfs`），并同步修改
   `KSU/kernel/kbuild-config/vendor-version.mk` 中的版本标签、提交、分支和 main 提交数；构建过程不再联网获取版本号。
+- 已加入 **Droidspaces** 所需的内核配置（命名空间、seccomp、cgroups、网络 NAT、OverlayFS、FUSE、TUN、用户命名空间等）
+  和 non-GKI 补丁（cgroup 文件前缀；本树没有 `xt_qtaguid`，对应补丁会在文件存在时自动应用）。
+- KSU 驱动包含 **KernelSU_Toolkit** 所需的 toolkit/sulog 接口，并补上旧版 umount list（`GETSIZE`/`GETLIST`）兼容。
 - 刷机包命名：`Kernel_MIUI_munch_<变体>_<构建日期>_anykernel3_<CRC32>.zip`，Actions 附件名与包内文件同名。
 
 ## 怎么用

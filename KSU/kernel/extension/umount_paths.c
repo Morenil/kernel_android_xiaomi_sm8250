@@ -108,6 +108,50 @@ static int do_add_try_umount_local(const struct ksu_add_try_umount_cmd *cmd)
 		return 0;
 	}
 
+	/*
+	 * Legacy ksu_toolkit ABI: userspace first asks for the size of the
+	 * flat NUL-separated list, then pulls the entries into its own buffer.
+	 * These modes predate the KSU_IOCTL_EXTENSION umount list command and
+	 * are kept here so existing KernelSU_Toolkit binaries keep working.
+	 */
+	case KSU_UMOUNT_GETSIZE: {
+		size_t total_size = 0;
+
+		if (!cmd->arg)
+			return -EFAULT;
+
+		down_read(&mount_list_lock);
+		list_for_each_entry(entry, &mount_list, list)
+			total_size += strlen(entry->umountable) + 1;
+		up_read(&mount_list_lock);
+
+		if (copy_to_user((size_t __user *)(uintptr_t)cmd->arg,
+				 &total_size, sizeof(total_size)))
+			return -EFAULT;
+		return 0;
+	}
+
+	case KSU_UMOUNT_GETLIST: {
+		char __user *user_buf;
+
+		if (!cmd->arg)
+			return -EFAULT;
+		user_buf = (char __user *)(uintptr_t)cmd->arg;
+
+		down_read(&mount_list_lock);
+		list_for_each_entry(entry, &mount_list, list) {
+			size_t len = strlen(entry->umountable) + 1;
+
+			if (copy_to_user(user_buf, entry->umountable, len)) {
+				up_read(&mount_list_lock);
+				return -EFAULT;
+			}
+			user_buf += len;
+		}
+		up_read(&mount_list_lock);
+		return 0;
+	}
+
 	default:
 		return -EINVAL;
 	}

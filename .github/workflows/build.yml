@@ -14,6 +14,7 @@ on:
     branches: [main]
     paths:
       - 'ak3/**'
+      - 'droidspaces/**'
       - 'miui/**'
       - 'KSU/**'
 
@@ -154,6 +155,14 @@ jobs:
           grep -Fq 'int ksu_handle_setresuid(uid_t ruid, uid_t euid, uid_t suid)' KernelSU/kernel/hook/setuid_hook.c \
             || { echo 'ERROR: ksu_handle_setresuid ABI changed'; exit 1; }
 
+          echo '--- KernelSU_Toolkit ABI contract ---'
+          grep -Fq 'toolkit_handle_sys_reboot(magic1, magic2, cmd, arg)' KernelSU/kernel/supercall/supercall.c \
+            || { echo 'ERROR: KernelSU_Toolkit supercall wiring missing'; exit 1; }
+          grep -Fq 'KSU_UMOUNT_GETSIZE' KernelSU/kernel/extension/umount_paths.c \
+            || { echo 'ERROR: KernelSU_Toolkit umount list ABI missing'; exit 1; }
+          grep -Fq 'send_sulog_dump' KernelSU/kernel/supercall/toolkit.h \
+            || { echo 'ERROR: KernelSU_Toolkit sulog ABI missing'; exit 1; }
+
           git -C KernelSU apply -p1 --whitespace=nowarn --verbose "$GITHUB_WORKSPACE/KSU/susfs/ksu-boot-crown.patch"
           git -C KernelSU apply -p1 --whitespace=nowarn --verbose "$GITHUB_WORKSPACE/KSU/susfs/ksu-selinux-status.patch"
           grep -q 'ksu_boot_crown_work' KernelSU/kernel/core/boot.c \
@@ -172,6 +181,29 @@ jobs:
           git apply --directory="$rel" -p1 --whitespace=nowarn --verbose KSU/susfs/susfs-maps-dev-fix.patch
           grep -Fq 'scnprintf(out + len, 80 - len' "$KERNEL_SOURCE/fs/proc/task_mmu.c" \
             || { echo 'ERROR: maps dev formatting fix was not applied'; exit 1; }
+
+      - name: Apply Droidspaces kernel patches
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          rel="${KERNEL_SOURCE#$GITHUB_WORKSPACE/}"
+
+          # This MIUI tree does not carry the old xt_qtaguid match, so the
+          # panic fix only applies if a future source update adds it back.
+          if [ -f "$KERNEL_SOURCE/net/netfilter/xt_qtaguid.c" ]; then
+            git apply --directory="$rel" -p1 --whitespace=nowarn --verbose \
+              droidspaces/01.fix_kernel_panic_in_xt_qtaguid.patch
+            ! grep -Fq 'struct rtnl_link_stats64 dev_stats, *stats;' \
+                "$KERNEL_SOURCE/net/netfilter/xt_qtaguid.c" \
+              || { echo 'ERROR: Droidspaces qtaguid patch not applied'; exit 1; }
+          else
+            echo 'xt_qtaguid.c is not in this kernel tree; skipping Droidspaces patch 01'
+          fi
+
+          git apply --directory="$rel" -p1 --whitespace=nowarn --verbose \
+            droidspaces/02.fix_restore_cgroup_file_prefix_handling.patch
+          grep -Fq 'snprintf(name, CGROUP_FILE_NAME_MAX, "%s.%s", cft->ss->name, cft->name)' \
+              "$KERNEL_SOURCE/kernel/cgroup/cgroup.c" \
+            || { echo 'ERROR: Droidspaces cgroup prefix patch not applied'; exit 1; }
 
       - name: Configure
         run: |
@@ -345,6 +377,29 @@ jobs:
               -e KSU_SUSFS_OPEN_REDIRECT \
               -e KSU_SUSFS_SUS_MAP \
               -e KSU_SUSFS_PRIORITY_UID_FILTER"
+          # Droidspaces requirements from its Kernel-Configuration guide.
+          # These stay on for both the root and the NoKsu variant.
+          DROIDSPACES_FEATURES="-e SYSCTL -e SYSVIPC -e POSIX_MQUEUE \
+              -e NAMESPACES -e PID_NS -e UTS_NS -e IPC_NS -e NET_NS -e USER_NS \
+              -e SECCOMP -e SECCOMP_FILTER \
+              -e CGROUPS -e CGROUP_DEVICE -e CGROUP_SCHED -e FAIR_GROUP_SCHED \
+              -e CGROUP_FREEZER -e CGROUP_NET_PRIO \
+              -e MEMCG -e MEMCG_SWAP -e MEMCG_SWAP_ENABLED -e CFS_BANDWIDTH \
+              -e CGROUP_PIDS -e CPUSETS -e CGROUP_CPUACCT \
+              -e DEVTMPFS -e OVERLAY_FS -e TMPFS_POSIX_ACL -e TMPFS_XATTR \
+              -e FW_LOADER -e FW_LOADER_USER_HELPER \
+              -e VETH -e BRIDGE -e NETFILTER -e BRIDGE_NETFILTER \
+              -e NETFILTER_ADVANCED -e NF_CONNTRACK \
+              -e IP_NF_IPTABLES -e IP_NF_FILTER -e NF_NAT -e NF_NAT_REDIRECT \
+              -e NF_TABLES -e IP_NF_NAT -e IP_NF_TARGET_MASQUERADE \
+              -e NF_NAT_IPV4 -e NETFILTER_XT_TARGET_TCPMSS \
+              -e NETFILTER_XT_MATCH_ADDRTYPE \
+              -e IP_ADVANCED_ROUTER -e IP_MULTIPLE_TABLES \
+              -e IPV6 -e IPV6_MULTIPLE_TABLES -e IP6_NF_IPTABLES -e IP6_NF_FILTER \
+              -e IP6_NF_MANGLE -e IP6_NF_NAT -e IP6_NF_TARGET_MASQUERADE \
+              -e NF_NAT_IPV6 -e MACVLAN \
+              -e BLK_DEV_LOOP -e EXT4_FS -e FUSE_FS -e TUN \
+              -d ANDROID_PARANOID_NETWORK"
 
           case "${{ matrix.variant }}" in
             NoKsu)
@@ -355,6 +410,7 @@ jobs:
               ;;
           esac
 
+          scripts/config --file out/.config $DROIDSPACES_FEATURES
           scripts/config --file out/.config -d LOCALVERSION_AUTO --set-str LOCALVERSION "$LOCALVERSION_SUFFIX"
           make $MAKE_ARGS olddefconfig
           echo '--- key configs ---'
@@ -416,6 +472,28 @@ jobs:
             grep -q 'SUSFS_VERSION: v2.4.0' build.log       || { echo 'ERROR: susfs version is not 2.4.0'; exit 1; }
             grep -q 'KPM is disabled' build.log             || { echo 'ERROR: KPM enabled'; exit 1; }
           fi
+
+          # Droidspaces: verify the required kernel options survived olddefconfig.
+          for opt in SYSCTL SYSVIPC POSIX_MQUEUE NAMESPACES PID_NS UTS_NS IPC_NS \
+              NET_NS USER_NS SECCOMP SECCOMP_FILTER CGROUPS CGROUP_DEVICE \
+              CGROUP_SCHED FAIR_GROUP_SCHED CGROUP_FREEZER CGROUP_NET_PRIO \
+              MEMCG MEMCG_SWAP MEMCG_SWAP_ENABLED CFS_BANDWIDTH CGROUP_PIDS \
+              CPUSETS CGROUP_CPUACCT DEVTMPFS OVERLAY_FS TMPFS_POSIX_ACL \
+              TMPFS_XATTR FW_LOADER FW_LOADER_USER_HELPER VETH BRIDGE NETFILTER \
+              BRIDGE_NETFILTER NETFILTER_ADVANCED NF_CONNTRACK IP_NF_IPTABLES \
+              IP_NF_FILTER NF_NAT NF_NAT_REDIRECT NF_TABLES IP_NF_NAT \
+              IP_NF_TARGET_MASQUERADE NF_NAT_IPV4 NETFILTER_XT_TARGET_TCPMSS \
+              NETFILTER_XT_MATCH_ADDRTYPE IP_ADVANCED_ROUTER IP_MULTIPLE_TABLES \
+              IPV6 IPV6_MULTIPLE_TABLES IP6_NF_IPTABLES IP6_NF_FILTER IP6_NF_MANGLE \
+              IP6_NF_NAT IP6_NF_TARGET_MASQUERADE NF_NAT_IPV6 MACVLAN BLK_DEV_LOOP \
+              EXT4_FS FUSE_FS TUN; do
+            grep -q "^CONFIG_${opt}=y" out/.config \
+              || { echo "ERROR: Droidspaces option CONFIG_${opt} missing"; exit 1; }
+          done
+          if grep -q '^CONFIG_ANDROID_PARANOID_NETWORK=y' out/.config; then
+            echo 'ERROR: CONFIG_ANDROID_PARANOID_NETWORK is on'; exit 1
+          fi
+          echo 'Droidspaces kernel options: OK'
           echo '--- banners ---'
           grep -E '^-- ' build.log | head -20 || true
 
