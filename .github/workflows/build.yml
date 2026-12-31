@@ -182,6 +182,14 @@ jobs:
           grep -Fq 'scnprintf(out + len, 80 - len' "$KERNEL_SOURCE/fs/proc/task_mmu.c" \
             || { echo 'ERROR: maps dev formatting fix was not applied'; exit 1; }
 
+      - name: Make self pagemap readable
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          rel="${KERNEL_SOURCE#$GITHUB_WORKSPACE/}"
+          git apply --directory="$rel" -p1 --whitespace=nowarn --verbose KSU/susfs/susfs-pagemap-readable.patch
+          grep -Fq 'REG("pagemap",    S_IRUGO, proc_pagemap_operations)' "$KERNEL_SOURCE/fs/proc/base.c" \
+            || { echo 'ERROR: pagemap permission fix was not applied'; exit 1; }
+
       - name: Apply Droidspaces kernel patches
         run: |
           cd "$GITHUB_WORKSPACE"
