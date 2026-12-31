@@ -190,6 +190,16 @@ jobs:
           grep -Fq 'REG("pagemap",    S_IRUGO, proc_pagemap_operations)' "$KERNEL_SOURCE/fs/proc/base.c" \
             || { echo 'ERROR: pagemap permission fix was not applied'; exit 1; }
 
+      - name: Apply balanced schedutil tuning
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          rel="${KERNEL_SOURCE#$GITHUB_WORKSPACE/}"
+          git apply --directory="$rel" -p1 --whitespace=nowarn --verbose sched/balanced-schedutil.patch
+          grep -Fq 'DEFAULT_HISPEED_LOAD_LP' "$KERNEL_SOURCE/kernel/sched/cpufreq_schedutil.c" \
+            || { echo 'ERROR: balanced schedutil tuning was not applied'; exit 1; }
+          grep -Fq 'SUGOV_MIN_DOWN_RATE_NS' "$KERNEL_SOURCE/kernel/sched/cpufreq_schedutil.c" \
+            || { echo 'ERROR: schedutil down-rate floor was not applied'; exit 1; }
+
       - name: Apply Droidspaces kernel patches
         run: |
           cd "$GITHUB_WORKSPACE"
@@ -329,7 +339,10 @@ jobs:
             -e ZSWAP \
             -e ANDROID_SIMPLE_LMK \
             -e CPU_FREQ_GOV_SCHEDHORIZON \
-            -e CPU_FREQ_DEFAULT_GOV_SCHEDHORIZON \
+            -e CPU_FREQ_GOV_SCHEDUTIL \
+            -d CPU_FREQ_DEFAULT_GOV_PERFORMANCE \
+            -d CPU_FREQ_DEFAULT_GOV_SCHEDHORIZON \
+            -e CPU_FREQ_DEFAULT_GOV_SCHEDUTIL \
             --set-val LITTLE_CPU_MASK 15 \
             --set-val BIG_CPU_MASK 112 \
             --set-val PRIME_CPU_MASK 128 \
@@ -460,6 +473,12 @@ jobs:
           EXPECTED="4.19.157${LOCALVERSION_SUFFIX}"
           [ "$KREL" = "$EXPECTED" ] || { echo "ERROR: version mismatch: got '$KREL' expected '$EXPECTED'"; exit 1; }
           grep -q '^CONFIG_MILLET=y' out/.config || { echo 'ERROR: MIUI config missing'; exit 1; }
+          grep -q '^CONFIG_CPU_FREQ_DEFAULT_GOV_SCHEDUTIL=y' out/.config \
+            || { echo 'ERROR: schedutil is not the default governor'; exit 1; }
+          if grep -q '^CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE=y' out/.config; then
+            echo 'ERROR: performance governor is still the default'
+            exit 1
+          fi
 
           if [ "${{ matrix.variant }}" = "NoKsu" ]; then
             if grep -q '^CONFIG_KSU=y' out/.config; then echo 'ERROR: KSU leaked into NoKsu'; exit 1; fi
