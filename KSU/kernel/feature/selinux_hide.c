@@ -172,12 +172,49 @@ static __nocfi ssize_t ksu_selinux_transaction_write(struct file *file, const ch
 	hidden = ksu_hide_filter(kbuf, size, mode, true);
 
 	/*
+	 * The /context transaction write parses the caller's request.  If a
+	 * hidden type is present the stock parser still sees the original valid
+	 * label, succeeds, and only then does the override below turn the result
+	 * into -EINVAL.  That success path is measurably slower than an unknown
+	 * type and lets the KSU context timing oracle tell the two apart.
+	 *
+	 * For that one node, hand the stock handler the poisoned copy instead so
+	 * it takes the ordinary invalid-context rejection path.  The handler
+	 * copies the request into its transaction buffer before parsing, so the
+	 * caller's buffer can be restored immediately after the call without
+	 * changing the write result or the transaction readback state.
+	 */
+	char *orig = NULL;
+	bool poisoned = false;
+	if (hidden && mode == KSU_HIDE_QUERY_LABEL_STRICT) {
+		orig = kmalloc(size + 1, GFP_KERNEL);
+		if (orig && copy_from_user(orig, buf, size) == 0) {
+			orig[size] = '\0';
+			if (copy_to_user((void __user *)buf, kbuf, size) == 0)
+				poisoned = true;
+			else if (copy_to_user((void __user *)buf, orig, size) != 0) {
+				/* Best-effort restore if a fault followed a partial copy. */
+			}
+		}
+		if (!poisoned) {
+			kfree(orig);
+			orig = NULL;
+		}
+	}
+
+	/*
 	 * Run the stock write even when the query is hidden: it consumes the
 	 * fd transaction and installs the stock error/read state before we
 	 * turn the result into the same -EINVAL a stock invalid query returns.
 	 * Returning before this call is what the same-fd reuse probe detects.
 	 */
 	ssize_t ret = selinux_transaction_write_fn(file, buf, size, pos);
+	if (poisoned) {
+		if (copy_to_user((void __user *)buf, orig, size) != 0) {
+			/* Restore is best effort after the write has completed. */
+		}
+		kfree(orig);
+	}
 	if (hidden && ret > 0) {
 		struct simple_transaction_argresp *ar = file->private_data;
 
@@ -637,4 +674,3 @@ void __exit ksu_selinux_hide_exit()
 #endif
 	ksu_unregister_feature_handler(KSU_FEATURE_SELINUX_HIDE);
 }
-
