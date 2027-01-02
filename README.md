@@ -18,6 +18,18 @@
 MIUI 面板 DTS 补丁、剥离旧的 SUSFS/KSU 集成、SUSFS 2.4.0 inline hook、
 KSU 内核回调（execve / setresuid / reboot）。KSU 驱动与 SUSFS 版本不变。
 
+## Hybrid Mount VFS
+
+- 构建时把 `vfs/` 里 Hybrid Mount 6.3.0 的 VFS 内核子系统源码集成到内核树，
+  并以 `CONFIG_HYBRIDMOUNT=y` 直接编进 `Image`（内置，不是 `.ko`，不需要额外的
+  KernelSU 模块）。
+- 不需要改 Hybrid Mount 本体。启动后 `hybrid-mount vfs doctor` 应显示 hm1
+  provider 已内置；然后在 Hybrid Mount 里选择 VFS 挂载模式。
+- 源码为 GPL-2.0-only（源自 NoMount），许可见 `vfs/src/LICENSE`；只改了三处
+  `struct path` 写初始化器以兼容 4.19 的 GCC 编译，没有改功能逻辑。
+- 首次使用前先刷入包含此改动的新内核，再确认 `vfs doctor` 正常；确认前不要打开
+  `vfs_strict`。
+
 ## 产物
 
 | 变体 | 内容 | 用途 |

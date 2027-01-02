@@ -17,6 +17,7 @@ on:
       - 'droidspaces/**'
       - 'miui/**'
       - 'KSU/**'
+      - 'vfs/**'
 
 permissions:
   contents: write
@@ -86,6 +87,14 @@ jobs:
           rm -f /tmp/kernel.tar.gz
           grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL) =' "$KERNEL_SOURCE/Makefile"
           df -h /
+
+      - name: Integrate Hybrid Mount VFS
+        run: |
+          cd "$KERNEL_SOURCE"
+          bash "$GITHUB_WORKSPACE/vfs/setup.sh"
+          grep -qF 'obj-$(CONFIG_HYBRIDMOUNT) += hybridmount/' fs/Makefile
+          grep -qF 'source "fs/hybridmount/Kconfig"' fs/Kconfig
+          test -f fs/hybridmount/hybridmount.c
 
       - name: Cache toolchain
         id: cache-toolchain
@@ -432,6 +441,8 @@ jobs:
           esac
 
           scripts/config --file out/.config $DROIDSPACES_FEATURES
+          # Hybrid Mount VFS provider: built into Image, not loaded as a module.
+          scripts/config --file out/.config -e HYBRIDMOUNT
           scripts/config --file out/.config -d LOCALVERSION_AUTO --set-str LOCALVERSION "$LOCALVERSION_SUFFIX"
           make $MAKE_ARGS olddefconfig
           echo '--- key configs ---'
@@ -473,6 +484,12 @@ jobs:
           EXPECTED="4.19.157${LOCALVERSION_SUFFIX}"
           [ "$KREL" = "$EXPECTED" ] || { echo "ERROR: version mismatch: got '$KREL' expected '$EXPECTED'"; exit 1; }
           grep -q '^CONFIG_MILLET=y' out/.config || { echo 'ERROR: MIUI config missing'; exit 1; }
+          grep -q '^CONFIG_HYBRIDMOUNT=y' out/.config \
+            || { echo 'ERROR: Hybrid Mount VFS is not built into the kernel'; exit 1; }
+          grep -q '^CONFIG_KEYS=y' out/.config \
+            || { echo 'ERROR: CONFIG_KEYS is required by Hybrid Mount VFS'; exit 1; }
+          strings out/arch/arm64/boot/Image | grep -q 'hybridmount: Loaded successfully' \
+            || { echo 'ERROR: Hybrid Mount VFS is missing from Image'; exit 1; }
           grep -q '^CONFIG_CPU_FREQ_DEFAULT_GOV_SCHEDUTIL=y' out/.config \
             || { echo 'ERROR: schedutil is not the default governor'; exit 1; }
           if grep -q '^CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE=y' out/.config; then
