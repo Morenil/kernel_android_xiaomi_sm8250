@@ -267,6 +267,32 @@ jobs:
           done
           echo "copied $n codec headers into src"
 
+      - name: Guard duplicate tfa98xx codec
+        run: |
+          cd "$KERNEL_SOURCE"
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("techpack/audio/asoc/codecs/Kbuild")
+          lines = p.read_text().splitlines(True)
+          out = []
+          changed = False
+          for line in lines:
+              stripped = line.strip()
+              if stripped.startswith("obj-y") and stripped.endswith("tfa98xx/") and not changed:
+                  out.append("ifneq ($(CONFIG_MACH_XIAOMI_MUNCH), y)\n")
+                  out.append(line)
+                  out.append("endif\n")
+                  changed = True
+              else:
+                  out.append(line)
+          if changed:
+              p.write_text("".join(out))
+              print("guarded tfa98xx codec to avoid duplicate symbols on munch")
+          else:
+              print("tfa98xx codec line not found or already guarded")
+          PY
+          grep -n -B1 -A1 'tfa98xx/' techpack/audio/asoc/codecs/Kbuild
+
       - name: Compile kernel
         run: |
           cd "$KERNEL_SOURCE"
