@@ -28,8 +28,8 @@ concurrency:
 env:
   KERNEL_SOURCE: ${{ github.workspace }}/kernel_source
   TOOLCHAIN_DIR: ${{ github.workspace }}/toolchain
-  BASE_REPO: Morenil/kernel_xiaomi_sm8250_mod
-  BASE_REF: lunar-release
+  BASE_REPO: AstideLabs/android_kernel_xiaomi_sm8250
+  BASE_REF: android17-aptusitu
   DEVICE: munch
   LOCALVERSION_SUFFIX: '-perf-g045c5942d886'
 
@@ -101,6 +101,25 @@ jobs:
           git clone --depth 1 -q https://github.com/LineageOS/android_prebuilts_clang_kernel_linux-x86_clang-r416183b "$TOOLCHAIN_DIR/clang"
           "$TOOLCHAIN_DIR/clang/bin/clang" --version | head -2
           aarch64-linux-gnu-as --version | head -1
+
+      - name: Prepare munch defconfig
+        run: |
+          cd "$KERNEL_SOURCE"
+          export PATH="$TOOLCHAIN_DIR/clang/bin:$PATH"
+          MAKE_ARGS="ARCH=arm64 SUBARCH=arm64 O=out CC=clang \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            CROSS_COMPILE_COMPAT=arm-linux-gnueabi- \
+            CLANG_TRIPLE=aarch64-linux-gnu-"
+          make $MAKE_ARGS -j$(nproc) vendor/kona-perf_defconfig
+          chmod +x scripts/kconfig/merge_config.sh
+          ./scripts/kconfig/merge_config.sh -m -O out \
+            arch/arm64/configs/vendor/debugfs.config \
+            arch/arm64/configs/vendor/xiaomi/sm8250-common.config \
+            arch/arm64/configs/vendor/xiaomi/munch.config
+          make $MAKE_ARGS olddefconfig
+          cp out/.config arch/arm64/configs/munch_defconfig
+          grep -E 'CONFIG_MACH_XIAOMI_MUNCH|CONFIG_LOCALVERSION|CONFIG_BPF_LSM|CONFIG_BPF_SYSCALL|CONFIG_XDP_SOCKETS' out/.config
 
       - name: Install SukiSU-Nova
         if: matrix.variant != 'NoKsu'
@@ -174,55 +193,6 @@ jobs:
           grep -q 'ksu_diag.sepolicy_stage' KernelSU/kernel/selinux/rules.c \
             || { echo 'ERROR: diag instrumentation missing'; exit 1; }
 
-      - name: Apply maps dev formatting fix
-        run: |
-          cd "$GITHUB_WORKSPACE"
-          rel="${KERNEL_SOURCE#$GITHUB_WORKSPACE/}"
-          git apply --directory="$rel" -p1 --whitespace=nowarn --verbose KSU/susfs/susfs-maps-dev-fix.patch
-          grep -Fq 'scnprintf(out + len, 80 - len' "$KERNEL_SOURCE/fs/proc/task_mmu.c" \
-            || { echo 'ERROR: maps dev formatting fix was not applied'; exit 1; }
-
-      - name: Make self pagemap readable
-        run: |
-          cd "$GITHUB_WORKSPACE"
-          rel="${KERNEL_SOURCE#$GITHUB_WORKSPACE/}"
-          git apply --directory="$rel" -p1 --whitespace=nowarn --verbose KSU/susfs/susfs-pagemap-readable.patch
-          grep -Fq 'REG("pagemap",    S_IRUGO, proc_pagemap_operations)' "$KERNEL_SOURCE/fs/proc/base.c" \
-            || { echo 'ERROR: pagemap permission fix was not applied'; exit 1; }
-
-      - name: Apply balanced schedutil tuning
-        run: |
-          cd "$GITHUB_WORKSPACE"
-          rel="${KERNEL_SOURCE#$GITHUB_WORKSPACE/}"
-          git apply --directory="$rel" -p1 --whitespace=nowarn --verbose sched/balanced-schedutil.patch
-          grep -Fq 'DEFAULT_HISPEED_LOAD_LP' "$KERNEL_SOURCE/kernel/sched/cpufreq_schedutil.c" \
-            || { echo 'ERROR: balanced schedutil tuning was not applied'; exit 1; }
-          grep -Fq 'SUGOV_MIN_DOWN_RATE_NS' "$KERNEL_SOURCE/kernel/sched/cpufreq_schedutil.c" \
-            || { echo 'ERROR: schedutil down-rate floor was not applied'; exit 1; }
-
-      - name: Apply Droidspaces kernel patches
-        run: |
-          cd "$GITHUB_WORKSPACE"
-          rel="${KERNEL_SOURCE#$GITHUB_WORKSPACE/}"
-
-          # This MIUI tree does not carry the old xt_qtaguid match, so the
-          # panic fix only applies if a future source update adds it back.
-          if [ -f "$KERNEL_SOURCE/net/netfilter/xt_qtaguid.c" ]; then
-            git apply --directory="$rel" -p1 --whitespace=nowarn --verbose \
-              droidspaces/01.fix_kernel_panic_in_xt_qtaguid.patch
-            ! grep -Fq 'struct rtnl_link_stats64 dev_stats, *stats;' \
-                "$KERNEL_SOURCE/net/netfilter/xt_qtaguid.c" \
-              || { echo 'ERROR: Droidspaces qtaguid patch not applied'; exit 1; }
-          else
-            echo 'xt_qtaguid.c is not in this kernel tree; skipping Droidspaces patch 01'
-          fi
-
-          git apply --directory="$rel" -p1 --whitespace=nowarn --verbose \
-            droidspaces/02.fix_restore_cgroup_file_prefix_handling.patch
-          grep -Fq 'snprintf(name, CGROUP_FILE_NAME_MAX, "%s.%s", cft->ss->name, cft->name)' \
-              "$KERNEL_SOURCE/kernel/cgroup/cgroup.c" \
-            || { echo 'ERROR: Droidspaces cgroup prefix patch not applied'; exit 1; }
-
       - name: Configure
         run: |
           cd "$KERNEL_SOURCE"
@@ -234,208 +204,20 @@ jobs:
             CLANG_TRIPLE=aarch64-linux-gnu-"
           echo "MAKE_ARGS=$MAKE_ARGS" >> $GITHUB_ENV
           echo "KCFLAGS=-Wno-error" >> $GITHUB_ENV
-
           rm -f localversion* .version
           sed -i 's/^SUBLEVEL = 325$/SUBLEVEL = 157/' Makefile
           grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL) =' Makefile
-
-          make $MAKE_ARGS -j$(nproc) ${DEVICE}_defconfig
-
-          # Apply the source tree's recommended basic optimization configs.
-          # Missing these (MGLRU, simple LMK, schedhorizon, ZRAM/ZSWAP, uclamp,
-          # BBR, ...) causes memory pressure and app jank/crashes on MIUI.
+          make $MAKE_ARGS -j$(nproc) munch_defconfig
           scripts/config --file out/.config \
-            -e KALLSYMS \
-            -e KALLSYMS_ALL \
-            -e KPROBES \
-            -e HAVE_KPROBES \
-            -e KPROBE_EVENTS \
-            -e TMPFS_XATTR \
-            -e TMPFS_POSIX_ACL \
-            -e IP_NF_TARGET_TTL \
-            -e IP6_NF_TARGET_HL \
-            -e IP6_NF_MATCH_HL \
-            -e UCLAMP_TASK \
-            -e TCP_CONG_ADVANCED \
-            -e TCP_CONG_BIC \
-            -e TCP_CONG_CUBIC \
-            -e TCP_CONG_WESTWOOD \
-            -e TCP_CONG_HTCP \
-            -e TCP_CONG_HSTCP \
-            -e TCP_CONG_HYBLA \
-            -e TCP_CONG_VEGAS \
-            -e TCP_CONG_NV \
-            -e TCP_CONG_SCALABLE \
-            -e TCP_CONG_LP \
-            -e TCP_CONG_VENO \
-            -e TCP_CONG_YEAH \
-            -e TCP_CONG_ILLINOIS \
-            -e TCP_CONG_DCTCP \
-            -e TCP_CONG_CDG \
-            -e TCP_CONG_BBR \
-            -e DEFAULT_BBR \
-            -e NET_SCHED \
-            -e NET_SCH_HTB \
-            -e NET_SCH_HFSC \
-            -e NET_SCH_PRIO \
-            -e NET_SCH_MULTIQ \
-            -e NET_SCH_RED \
-            -e NET_SCH_SFB \
-            -e NET_SCH_SFQ \
-            -e NET_SCH_TEQL \
-            -e NET_SCH_TBF \
-            -e NET_SCH_CBS \
-            -e NET_SCH_ETF \
-            -e NET_SCH_TAPRIO \
-            -e NET_SCH_GRED \
-            -e NET_SCH_NETEM \
-            -e NET_SCH_DRR \
-            -e NET_SCH_MQPRIO \
-            -e NET_SCH_SKBPRIO \
-            -e NET_SCH_CHOKE \
-            -e NET_SCH_QFQ \
-            -e NET_SCH_CODEL \
-            -e NET_SCH_FQ_CODEL \
-            -e NET_SCH_CAKE \
-            -e NET_SCH_FQ \
-            -e NET_SCH_HHF \
-            -e NET_SCH_PIE \
-            -e NET_SCH_FQ_PIE \
-            -e NET_SCH_INGRESS \
-            -e NET_SCH_PLUG \
-            -e NET_SCH_ETS \
-            -e NET_SCH_FIFO \
-            -e NET_SCH_DEFAULT \
-            -e DEFAULT_FQ \
-            -e MQ_IOSCHED_DEADLINE \
-            -e MQ_IOSCHED_KYBER \
-            -e IOSCHED_BFQ \
-            -e BFQ_GROUP_IOSCHED \
-            -e ENERGY_MODEL \
-            -e CPU_IDLE \
-            -e CPU_IDLE_GOV_MENU \
-            -e CPU_IDLE_GOV_TEO \
-            -e ARM_PSCI_CPUIDLE \
-            -e CPU_FREQ \
-            -e CPU_FREQ_STAT \
-            -e CPU_FREQ_TIMES \
-            -e CPU_FREQ_GOV_POWERSAVE \
-            -e CPU_FREQ_GOV_CONSERVATIVE \
-            -e CPU_FREQ_GOV_USERSPACE \
-            -e CPU_FREQ_GOV_ONDEMAND \
-            -e ZRAM \
-            -e ZSMALLOC \
-            -e ZRAM_WRITEBACK \
-            -e CRYPTO_LZ4 \
-            -e CRYPTO_LZ4HC \
-            -e CRYPTO_LZ4K \
-            -e CRYPTO_LZ4KD \
-            -e CRYPTO_ZSTD \
-            -e CRYPTO_842 \
-            -e CRYPTO_LZO \
-            -e CRYPTO_DEFLATE \
-            -e ZRAM_DEF_COMP_LZ4KD \
-            -e SWAP \
-            -e ZSWAP \
-            -e ANDROID_SIMPLE_LMK \
-            -e CPU_FREQ_GOV_SCHEDHORIZON \
-            -e CPU_FREQ_GOV_SCHEDUTIL \
-            -d CPU_FREQ_DEFAULT_GOV_PERFORMANCE \
-            -d CPU_FREQ_DEFAULT_GOV_SCHEDHORIZON \
-            -e CPU_FREQ_DEFAULT_GOV_SCHEDUTIL \
-            --set-val LITTLE_CPU_MASK 15 \
-            --set-val BIG_CPU_MASK 112 \
-            --set-val PRIME_CPU_MASK 128 \
-            -e LRU_GEN \
-            -e LRU_GEN_ENABLED
-
-          scripts/config --file out/.config \
-            --set-str STATIC_USERMODEHELPER_PATH /system/bin/micd \
-            -e PERF_CRITICAL_RT_TASK \
-            -e SF_BINDER \
-            -e OVERLAY_FS \
-            -d DEBUG_FS \
-            -e MIGT \
-            -e MIGT_ENERGY_MODEL \
-            -e MIHW \
-            -e PACKAGE_RUNTIME_INFO \
-            -e BINDER_OPT \
-            -e KPERFEVENTS \
-            -e MILLET \
-            -e PERF_HUMANTASK \
-            -d LTO_CLANG \
             -d LOCALVERSION_AUTO \
-            -e XIAOMI_MIUI \
-            -d MI_MEMORY_SYSFS \
-            -e TASK_DELAY_ACCT \
-            -e MIUI_ZRAM_MEMORY_TRACKING \
-            -e MI_FRAGMENTION \
-            -e PERF_HELPER \
-            -e BOOTUP_RECLAIM \
-            -e MI_RECLAIM \
-            -e RTMM
-
-          KSU_FEATURES="-e KSU -d KPM -d KSU_DEBUG \
-              -e KSU_LSM_SECURITY_HOOKS \
-              -e KSU_FEATURE_ADBROOT \
-              -e KSU_HOSTSREDIRECT \
-              -e KSU_ENABLE_FULL_UID_CHECKS \
-              -e KSU_THRONE_TRACKER_ALWAYS_THREADED \
-              -e KSU_SHELL_HAS_SU_ALWAYS \
-              -e KSU_HEURISTIC_IN_TREE_BUILD \
-              -d KSU_TAMPER_SYSCALL_TABLE \
-              -d KSU_DISABLE_32BIT_HOOKS \
-              -e KPROBES"
-          SUSFS_FEATURES="-e KSU_SUSFS \
-              -e KSU_SUSFS_INLINE_HOOK \
-              -e KSU_SUSFS_SUS_PATH \
-              -e KSU_SUSFS_SUS_MOUNT \
-              -e KSU_SUSFS_SUS_KSTAT \
-              -e KSU_SUSFS_SPOOF_UNAME \
-              -e KSU_SUSFS_ENABLE_LOG \
-              -e KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
-              -e KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
-              -e KSU_SUSFS_OPEN_REDIRECT \
-              -e KSU_SUSFS_SUS_MAP \
-              -e KSU_SUSFS_PRIORITY_UID_FILTER"
-          # Droidspaces requirements from its Kernel-Configuration guide.
-          # These stay on for both the root and the NoKsu variant.
-          DROIDSPACES_FEATURES="-e SYSCTL -e SYSVIPC -e POSIX_MQUEUE \
-              -e NAMESPACES -e PID_NS -e UTS_NS -e IPC_NS -e NET_NS -e USER_NS \
-              -e SECCOMP -e SECCOMP_FILTER \
-              -e CGROUPS -e CGROUP_DEVICE -e CGROUP_SCHED -e FAIR_GROUP_SCHED \
-              -e CGROUP_FREEZER -e CGROUP_NET_PRIO \
-              -e MEMCG -e MEMCG_SWAP -e MEMCG_SWAP_ENABLED -e CFS_BANDWIDTH \
-              -e CGROUP_PIDS -e CPUSETS -e CGROUP_CPUACCT \
-              -e DEVTMPFS -e OVERLAY_FS -e TMPFS_POSIX_ACL -e TMPFS_XATTR \
-              -e FW_LOADER -e FW_LOADER_USER_HELPER \
-              -e VETH -e BRIDGE -e NETFILTER -e BRIDGE_NETFILTER \
-              -e NETFILTER_ADVANCED -e NF_CONNTRACK \
-              -e IP_NF_IPTABLES -e IP_NF_FILTER -e NF_NAT -e NF_NAT_REDIRECT \
-              -e NF_TABLES -e IP_NF_NAT -e IP_NF_TARGET_MASQUERADE \
-              -e NF_NAT_IPV4 -e NETFILTER_XT_TARGET_TCPMSS \
-              -e NETFILTER_XT_MATCH_ADDRTYPE \
-              -e IP_ADVANCED_ROUTER -e IP_MULTIPLE_TABLES \
-              -e IPV6 -e IPV6_MULTIPLE_TABLES -e IP6_NF_IPTABLES -e IP6_NF_FILTER \
-              -e IP6_NF_MANGLE -e IP6_NF_NAT -e IP6_NF_TARGET_MASQUERADE \
-              -e NF_NAT_IPV6 -e MACVLAN \
-              -e BLK_DEV_LOOP -e EXT4_FS -e FUSE_FS -e TUN \
-              -d ANDROID_PARANOID_NETWORK"
-
-          case "${{ matrix.variant }}" in
-            NoKsu)
-              scripts/config --file out/.config -d KSU -d KSU_SUSFS -d KPM
-              ;;
-            *)
-              scripts/config --file out/.config $KSU_FEATURES $SUSFS_FEATURES -e KPROBES
-              ;;
-          esac
-
-          scripts/config --file out/.config $DROIDSPACES_FEATURES
-          scripts/config --file out/.config -d LOCALVERSION_AUTO --set-str LOCALVERSION "$LOCALVERSION_SUFFIX"
+            --set-str LOCALVERSION "$LOCALVERSION_SUFFIX" \
+            -d MODULE_SIG \
+            -d LTO_CLANG \
+            -e LTO_NONE \
+            -d CFI_CLANG \
+            -d SHADOW_CALL_STACK
           make $MAKE_ARGS olddefconfig
-          echo '--- key configs ---'
-          grep -E 'CONFIG_KSU|CONFIG_KPM|CONFIG_MILLET|CONFIG_MIGT|CONFIG_XIAOMI_MIUI|CONFIG_MI_RECLAIM|CONFIG_LOCALVERSION|CONFIG_LTO|CONFIG_MODVERSIONS|CONFIG_KPROBES' out/.config | head -50
+          grep -E '^CONFIG_(LOCALVERSION|LOCALVERSION_AUTO|MACH_XIAOMI_MUNCH|MODVERSIONS|MODULE_SIG|LTO|CFI_CLANG|SHADOW_CALL_STACK|BPF_LSM|BPF_SYSCALL|XDP_SOCKETS)=' out/.config
 
       - name: Fix codec config.h lookups
         run: |
@@ -465,64 +247,16 @@ jobs:
           ls -lh out/arch/arm64/boot/Image
           strings out/arch/arm64/boot/Image | grep -m1 'Linux version'
 
-      - name: Verify build flags
+      - name: Verify AstideLabs source build
         run: |
           cd "$KERNEL_SOURCE"
           KREL=$(strings out/arch/arm64/boot/Image | grep -m1 -o 'Linux version [^ ]*' | awk '{print $3}')
-          echo "KERNEL_RELEASE=$KREL" >> $GITHUB_ENV
+          echo "KERNEL_RELEASE=$KREL"
           EXPECTED="4.19.157${LOCALVERSION_SUFFIX}"
-          [ "$KREL" = "$EXPECTED" ] || { echo "ERROR: version mismatch: got '$KREL' expected '$EXPECTED'"; exit 1; }
-          grep -q '^CONFIG_MILLET=y' out/.config || { echo 'ERROR: MIUI config missing'; exit 1; }
-          grep -q '^CONFIG_CPU_FREQ_DEFAULT_GOV_SCHEDUTIL=y' out/.config \
-            || { echo 'ERROR: schedutil is not the default governor'; exit 1; }
-          if grep -q '^CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE=y' out/.config; then
-            echo 'ERROR: performance governor is still the default'
-            exit 1
-          fi
-
-          if [ "${{ matrix.variant }}" = "NoKsu" ]; then
-            if grep -q '^CONFIG_KSU=y' out/.config; then echo 'ERROR: KSU leaked into NoKsu'; exit 1; fi
-          else
-            grep -q '^CONFIG_KSU=y' out/.config        || { echo 'ERROR: KSU missing'; exit 1; }
-            grep -q '^CONFIG_KPROBES=y' out/.config    || { echo 'ERROR: KPROBES missing'; exit 1; }
-            grep -q '^CONFIG_KSU_SUSFS=y' out/.config  || { echo 'ERROR: SUSFS missing'; exit 1; }
-            if grep -q '^CONFIG_KPM=y' out/.config; then echo 'ERROR: KPM enabled'; exit 1; fi
-            KVER=$(grep -m1 -oE 'version: [0-9]+' build.log | grep -oE '[0-9]+' | head -1)
-            [ -n "$KVER" ] || { echo 'ERROR: cannot read the driver KSU version from build log'; grep -m3 'version:' build.log || true; exit 1; }
-            echo "KSU_VERSION (from driver) = $KVER"
-            echo "KSU_VER=$KVER" >> $GITHUB_ENV
-          fi
-
-          if [ "${{ steps.v.outputs.builtin }}" = "1" ]; then
-            grep -q 'KERNEL_TYPE: Non-GKI' build.log        || { echo 'ERROR: not non-GKI'; exit 1; }
-            grep -q 'using SUSFS_INLINE_HOOK' build.log     || { echo 'ERROR: not SUSFS inline hook'; exit 1; }
-            grep -q 'SUSFS_VERSION: v2.4.0' build.log       || { echo 'ERROR: susfs version is not 2.4.0'; exit 1; }
-            grep -q 'KPM is disabled' build.log             || { echo 'ERROR: KPM enabled'; exit 1; }
-          fi
-
-          # Droidspaces: verify the required kernel options survived olddefconfig.
-          for opt in SYSCTL SYSVIPC POSIX_MQUEUE NAMESPACES PID_NS UTS_NS IPC_NS \
-              NET_NS USER_NS SECCOMP SECCOMP_FILTER CGROUPS CGROUP_DEVICE \
-              CGROUP_SCHED FAIR_GROUP_SCHED CGROUP_FREEZER CGROUP_NET_PRIO \
-              MEMCG MEMCG_SWAP MEMCG_SWAP_ENABLED CFS_BANDWIDTH CGROUP_PIDS \
-              CPUSETS CGROUP_CPUACCT DEVTMPFS OVERLAY_FS TMPFS_POSIX_ACL \
-              TMPFS_XATTR FW_LOADER FW_LOADER_USER_HELPER VETH BRIDGE NETFILTER \
-              BRIDGE_NETFILTER NETFILTER_ADVANCED NF_CONNTRACK IP_NF_IPTABLES \
-              IP_NF_FILTER NF_NAT NF_NAT_REDIRECT NF_TABLES IP_NF_NAT \
-              IP_NF_TARGET_MASQUERADE NF_NAT_IPV4 NETFILTER_XT_TARGET_TCPMSS \
-              NETFILTER_XT_MATCH_ADDRTYPE IP_ADVANCED_ROUTER IP_MULTIPLE_TABLES \
-              IPV6 IPV6_MULTIPLE_TABLES IP6_NF_IPTABLES IP6_NF_FILTER IP6_NF_MANGLE \
-              IP6_NF_NAT IP6_NF_TARGET_MASQUERADE NF_NAT_IPV6 MACVLAN BLK_DEV_LOOP \
-              EXT4_FS FUSE_FS TUN; do
-            grep -q "^CONFIG_${opt}=y" out/.config \
-              || { echo "ERROR: Droidspaces option CONFIG_${opt} missing"; exit 1; }
-          done
-          if grep -q '^CONFIG_ANDROID_PARANOID_NETWORK=y' out/.config; then
-            echo 'ERROR: CONFIG_ANDROID_PARANOID_NETWORK is on'; exit 1
-          fi
-          echo 'Droidspaces kernel options: OK'
-          echo '--- banners ---'
-          grep -E '^-- ' build.log | head -20 || true
+          [ "$KREL" = "$EXPECTED" ] || { echo "ERROR: unexpected kernel release '$KREL' expected '$EXPECTED'"; exit 1; }
+          ls -lh out/arch/arm64/boot/Image
+          grep -E '^CONFIG_(MACH_XIAOMI_MUNCH|BPF_LSM|BPF_SYSCALL|XDP_SOCKETS|LTO_NONE|MODULE_SIG)=' out/.config
+          echo 'AstideLabs clean source build checks: OK'
 
       - name: Package AK3
         run: |
