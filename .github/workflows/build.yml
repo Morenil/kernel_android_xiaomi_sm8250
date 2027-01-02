@@ -104,6 +104,17 @@ jobs:
           PY
           grep -n 'cc-option' scripts/Makefile.extrawarn | head -20
 
+      - name: Fix standalone techpack audio paths
+        run: |
+          cd "$KERNEL_SOURCE"
+          n=0
+          for f in $(grep -rl 'AUDIO_ROOT := $(AUDIO_BLD_DIR)/techpack/audio' techpack/audio 2>/dev/null); do
+            sed -i 's|AUDIO_ROOT := $(AUDIO_BLD_DIR)/techpack/audio|AUDIO_ROOT := $(srctree)/techpack/audio|' "$f"
+            n=$((n+1))
+          done
+          echo "patched $n audio Kbuild files"
+          grep -R 'AUDIO_ROOT :=' techpack/audio | head
+
       - name: Cache toolchain
         id: cache-toolchain
         uses: actions/cache@v4
