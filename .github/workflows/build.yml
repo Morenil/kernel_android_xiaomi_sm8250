@@ -249,18 +249,23 @@ jobs:
           make $MAKE_ARGS olddefconfig
           grep -E '^CONFIG_(LOCALVERSION|LOCALVERSION_AUTO|MACH_XIAOMI_MUNCH|MODVERSIONS|MODULE_SIG|LTO|CFI_CLANG|SHADOW_CALL_STACK|BPF_LSM|BPF_SYSCALL|XDP_SOCKETS)=' out/.config
 
-      - name: Fix codec config.h lookups
+      - name: Fix codec header lookups
         run: |
           cd "$KERNEL_SOURCE"
           n=0
           for d in techpack/audio/asoc/codecs/*/; do
-            if [ -f "$d/inc/config.h" ] && [ -d "$d/src" ] && [ ! -f "$d/src/config.h" ]; then
-              cp "$d/inc/config.h" "$d/src/config.h"
-              echo "  config.h -> $d/src/"
-              n=$((n+1))
-            fi
+            [ -d "$d/inc" ] || continue
+            [ -d "$d/src" ] || continue
+            for h in "$d"/inc/*.h; do
+              [ -e "$h" ] || continue
+              dest="$d/src/$(basename "$h")"
+              if [ ! -e "$dest" ]; then
+                cp "$h" "$dest"
+                n=$((n+1))
+              fi
+            done
           done
-          echo "copied $n codec config.h files"
+          echo "copied $n codec headers into src"
 
       - name: Compile kernel
         run: |
