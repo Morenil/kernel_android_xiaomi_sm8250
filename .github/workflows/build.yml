@@ -230,7 +230,6 @@ jobs:
             --set-str LOCALVERSION "$LOCALVERSION_SUFFIX" \
             -e ARCH_QCOM \
             -e ZRAM_WRITEBACK \
-            -e MIUI_ZRAM_MEMORY_TRACKING \
             -d MODULE_SIG \
             -d LTO_CLANG \
             -e LTO_NONE \
