@@ -87,6 +87,23 @@ jobs:
           grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL) =' "$KERNEL_SOURCE/Makefile"
           df -h /
 
+      - name: Guard newer Clang warning flags
+        run: |
+          cd "$KERNEL_SOURCE"
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('scripts/Makefile.extrawarn')
+          out = []
+          for line in p.read_text().splitlines(True):
+              if line.startswith('KBUILD_CFLAGS += -Wno-') and '$(call cc-option' not in line:
+                  flag = line.split('+=', 1)[1].strip()
+                  out.append(f'KBUILD_CFLAGS += $(call cc-option,{flag})\n')
+              else:
+                  out.append(line)
+          p.write_text(''.join(out))
+          PY
+          grep -n 'cc-option' scripts/Makefile.extrawarn | head -20
+
       - name: Cache toolchain
         id: cache-toolchain
         uses: actions/cache@v4
@@ -113,7 +130,7 @@ jobs:
             CLANG_TRIPLE=aarch64-linux-gnu-"
           make $MAKE_ARGS -j$(nproc) vendor/kona-perf_defconfig
           chmod +x scripts/kconfig/merge_config.sh
-          ./scripts/kconfig/merge_config.sh -m -O out \
+          ./scripts/kconfig/merge_config.sh -m -O out out/.config \
             arch/arm64/configs/vendor/debugfs.config \
             arch/arm64/configs/vendor/xiaomi/sm8250-common.config \
             arch/arm64/configs/vendor/xiaomi/munch.config
@@ -211,6 +228,7 @@ jobs:
           scripts/config --file out/.config \
             -d LOCALVERSION_AUTO \
             --set-str LOCALVERSION "$LOCALVERSION_SUFFIX" \
+            -e ARCH_QCOM \
             -d MODULE_SIG \
             -d LTO_CLANG \
             -e LTO_NONE \
